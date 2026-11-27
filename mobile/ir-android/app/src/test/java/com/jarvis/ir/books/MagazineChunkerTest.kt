@@ -7,6 +7,20 @@ import org.junit.Test
 
 class MagazineChunkerTest {
     @Test
+    fun keepsALongArticleAndDropsItsContentsBlurb() {
+        val title = "Elite Young Runners Are Becoming Freakishly Fast"
+        val chunks = MagazineChunker.fromSections(
+            listOf(
+                BookSection(title, "A short contents blurb. ".repeat(20)),
+                BookSection("$title | WIRED", "The full article prose. ".repeat(150)),
+            ),
+        )
+        assertEquals(1, chunks.size)
+        assertTrue(chunks[0].text.contains("full article"))
+        assertFalse(chunks[0].title.contains("(1)"))
+    }
+
+    @Test
     fun splitsOnArticleHeadings() {
         val text = """
             Leaders

@@ -1632,6 +1632,8 @@ def api_notes_create():
         "id": str(uuid.uuid4()),
         "content": content,
         "title": body.get("title", content[:80]).strip(),
+        "explanation": (body.get("explanation") or "").strip(),
+        "book_title": (body.get("book_title") or "").strip(),
         "tags": body.get("tags", []),
         "session_id": body.get("session_id", ""),
         "session_type": body.get("session_type", ""),

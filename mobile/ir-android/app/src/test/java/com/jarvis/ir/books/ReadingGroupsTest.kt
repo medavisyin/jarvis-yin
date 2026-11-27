@@ -50,6 +50,21 @@ class ReadingGroupsTest {
     }
 
     @Test
+    fun bookMenuListsEachChapterOnce() {
+        val pages = ReadingGroups.pages(
+            listOf("2 The Official Visit", "2 The Official Visit", "3 The Economy Drive"),
+            listOf("a", "b", "c"),
+        )
+        val menu = ReadingGroups.menu(pages, emptySet())
+        assertEquals(
+            listOf("2 The Official Visit", "3 The Economy Drive"),
+            menu.map { it.text },
+        )
+        val items = menu.filterIsInstance<ReadingGroups.MenuRow.Item>()
+        assertEquals(listOf(0, 2), items.map { it.index })
+    }
+
+    @Test
     fun untitledPagesStayNumbered() {
         val pages = ReadingGroups.pages(listOf("", ""), listOf("a", "b"))
         assertEquals("第 1 段", pages[0].label(0))

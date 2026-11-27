@@ -45,12 +45,14 @@ function ensurePdfWorker() {
 
 export function PdfPassage({
   bookId,
+  chunkIndex,
   chapterTitle,
   startPage,
   excerpt,
   fallback,
 }: {
   bookId: string;
+  chunkIndex?: number;
   chapterTitle?: string;
   startPage?: number | null;
   excerpt?: string;
@@ -58,6 +60,7 @@ export function PdfPassage({
 }) {
   const [pages, setPages] = useState(0);
   const [page, setPage] = useState(1);
+  const [locating, setLocating] = useState(false);
   const [failed, setFailed] = useState(false);
   const [width, setWidth] = useState(720);
   const wrap = useRef<HTMLDivElement>(null);
@@ -66,13 +69,18 @@ export function PdfPassage({
 
   useEffect(() => {
     if (typeof startPage === "number" && startPage >= 0) {
+      setLocating(false);
       setPage(startPage + 1);
       return;
     }
     const title = chapterKey(chapterTitle);
     const opening = (excerpt || "").replace(/\s+/g, " ").trim().slice(0, 80);
-    if (!title && !opening) return;
+    if (!title && !opening) {
+      setLocating(false);
+      return;
+    }
     let cancel = false;
+    setLocating(true);
     const params = new URLSearchParams();
     if (chapterTitle) params.set("title", chapterTitle);
     if (opening) params.set("excerpt", opening);
@@ -80,13 +88,17 @@ export function PdfPassage({
       `/api/intensive-reading/books/${bookId}/rendition/location?${params.toString()}`,
     )
       .then((body) => {
-        if (!cancel && typeof body.page === "number" && body.page >= 0) setPage(body.page + 1);
+        if (cancel) return;
+        if (typeof body.page === "number" && body.page >= 0) setPage(body.page + 1);
+        setLocating(false);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancel) setLocating(false);
+      });
     return () => {
       cancel = true;
     };
-  }, [bookId, chapterTitle, startPage, excerpt]);
+  }, [bookId, chunkIndex, chapterTitle, startPage, excerpt]);
 
   useEffect(() => {
     const el = wrap.current;
@@ -100,8 +112,8 @@ export function PdfPassage({
 
   return (
     <div ref={wrap} className="reading-pdf">
-      {ready ? null : fallback}
-      <div className={ready ? undefined : "hidden"}>
+      {ready && !locating ? null : fallback}
+      <div className={ready && !locating ? undefined : "hidden"}>
       {pages > 1 ? (
         <div className="mb-4 flex items-center justify-center gap-3 text-sm">
           <button
@@ -136,7 +148,13 @@ export function PdfPassage({
         error={null}
       >
         {pages > 0 ? (
-          <Page pageNumber={page} width={width} renderTextLayer renderAnnotationLayer />
+          <Page
+            pageNumber={page}
+            width={width}
+            renderTextLayer
+            renderAnnotationLayer
+            canvasBackground="#f6f1e7"
+          />
         ) : null}
       </Document>
       </div>

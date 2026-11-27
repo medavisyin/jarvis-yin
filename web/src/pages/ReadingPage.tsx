@@ -4,10 +4,11 @@ import { CloudModelSelect, type CloudModel } from "@/components/CloudModelSelect
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { startPageFor } from "@/features/reading/chapterTarget";
+import { startPageFor, startPageForChunk } from "@/features/reading/chapterTarget";
 import { PassageBoundary } from "@/features/reading/PassageBoundary";
 import { EpubPassage } from "@/features/reading/EpubPassage";
 import { ExplainPopover } from "@/features/reading/ExplainPopover";
+import { VocabSections } from "@/features/reading/VocabSections";
 import { PdfPassage } from "@/features/reading/PdfPassage";
 import { PassageSpeakBar } from "@/features/reading/PassageSpeakBar";
 import {
@@ -733,7 +734,7 @@ export function ReadingPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+    <div className="reading-paper flex h-full min-h-0 flex-col gap-2 p-3">
       <ExplainPopover
         enabled
         bookId={openId}
@@ -792,7 +793,7 @@ export function ReadingPage() {
       {error ? <p className="text-destructive text-xs">{error}</p> : null}
       {(() => {
         const passage = (
-        <section className="border-border reading-paper flex h-full min-h-0 flex-col overflow-hidden rounded-xl border">
+        <section className="reading-pane border-border reading-paper flex h-full min-h-0 flex-col overflow-hidden rounded-xl border">
           <div className="text-muted-foreground relative z-30 flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
             <span>Passage · 选中词句后点「解释」</span>
             <PassageSpeakBar
@@ -855,7 +856,7 @@ export function ReadingPage() {
           </div>
           <article
             data-explain-root="passage"
-            className="reading-passage reading-paper flex-1 overflow-y-auto px-7 py-10 select-text"
+            className="reading-passage reading-paper min-h-0 flex-1 overflow-y-auto px-7 py-10 select-text"
             style={
               {
                 "--reading-font-size": metrics.fontSize,
@@ -863,13 +864,17 @@ export function ReadingPage() {
               } as CSSProperties
             }
           >
-            <div className="mx-auto" style={{ maxWidth: format === "pdf" ? "100%" : metrics.maxWidth }}>
+            <div className="w-full">
               <PassageBoundary resetKey={`${openId}:${format}`} fallback={passageParagraphs(chunk?.chunk?.text || "")}>
                 {format === "pdf" && openId ? (
                   <PdfPassage
                     bookId={openId}
+                    chunkIndex={chunk?.chunk_index}
                     chapterTitle={chunk?.chunk?.title}
-                    startPage={startPageFor(toc, chunk?.chunk?.title)}
+                    startPage={
+                      startPageForChunk(toc, chunk?.chunk_index) ??
+                      startPageFor(toc, chunk?.chunk?.title)
+                    }
                     excerpt={chunk?.chunk?.text}
                     fallback={passageParagraphs(chunk?.chunk?.text || "")}
                   />
@@ -890,7 +895,7 @@ export function ReadingPage() {
         const analysis = (
         <section
           className={cn(
-            "border-border reading-paper flex h-full min-h-0 flex-col overflow-hidden rounded-xl border",
+            "reading-pane border-border reading-paper flex h-full min-h-0 flex-col overflow-hidden rounded-xl border",
             focus && "absolute inset-y-0 right-0 z-20 w-[min(28rem,92vw)] shadow-xl",
             focus && !analysisOpen && "hidden",
           )}
@@ -973,6 +978,15 @@ export function ReadingPage() {
                 />
                 <div>{active.text || (streaming ? "…" : "写完读后感后点 Generate")}</div>
               </div>
+            ) : kind === "vocab" ? (
+              <VocabSections
+                text={active.text}
+                running={streaming}
+                bookId={openId}
+                bookTitle={books.find((b) => b.book_id === openId)?.title || chunk?.title || ""}
+                chunkTitle={chunk?.chunk?.title}
+                chunkIndex={chunk?.chunk_index}
+              />
             ) : active.text ? (
               <div dangerouslySetInnerHTML={{ __html: renderAnalysisHtml(active.text) }} />
             ) : (

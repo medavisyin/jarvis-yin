@@ -20,6 +20,19 @@ object ReadingDisplay {
         return page.label(index)
     }
 
+    fun highlightIn(raw: String, body: String, start: Int, end: Int): Pair<Int, Int> {
+        if (end <= start || start < 0 || body.isEmpty()) return -1 to -1
+        val at = if (raw == body) 0 else raw.indexOf(body)
+        if (at < 0) return -1 to -1
+        val from = start - at
+        val to = end - at
+        if (to <= 0 || from >= body.length) return -1 to -1
+        val clippedFrom = from.coerceAtLeast(0)
+        val clippedTo = to.coerceAtMost(body.length)
+        if (clippedTo <= clippedFrom) return -1 to -1
+        return clippedFrom to clippedTo
+    }
+
     fun show(page: ReadingGroups.Page, text: String): Passage {
         if (page.magazine) return Passage(null, stripLead(text, page.section))
         if (page.part == 1 && page.article.isNotEmpty()) return liftHeading(text, page.article)

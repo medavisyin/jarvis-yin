@@ -29,4 +29,13 @@ class ChapterLocatorTest {
         assertEquals(2, ChapterLocator.pageForChapter(pages, "Chapter 1 (1)", "WE WERE FRACTIOUS AND overpaid."))
         assertNull(ChapterLocator.pageForChapter(pages, "Chapter 1"))
     }
+
+    @Test
+    fun bareChapterListIsNotTheChapterPage() {
+        val pages = listOf(
+            "项塔兰\n前言\n第一章\n第二章\n第三章\n第四章\n第五章\n第六章",
+            "第三章\n“你是说我们终于要去看真正的买卖。”",
+        )
+        assertEquals(1, ChapterLocator.pageForHeading(pages, "第三章"))
+    }
 }

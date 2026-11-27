@@ -17,3 +17,12 @@ export function startPageFor(toc: ChapterTocEntry[], title: string | undefined):
   const hit = toc.find((entry) => chapterKey(entry.title) === want && typeof entry.start_page === "number");
   return hit?.start_page ?? null;
 }
+
+export function startPageForChunk(
+  toc: Array<ChapterTocEntry & { chunk_index?: number }>,
+  index: number | undefined,
+): number | null {
+  if (index == null) return null;
+  const hit = toc.find((entry) => entry.chunk_index === index && typeof entry.start_page === "number");
+  return hit?.start_page ?? null;
+}

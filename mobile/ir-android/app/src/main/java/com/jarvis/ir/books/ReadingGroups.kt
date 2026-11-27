@@ -81,6 +81,7 @@ object ReadingGroups {
     }
 
     fun menu(pages: List<Page>, read: Set<String>): List<MenuRow> {
+        if (pages.none { it.magazine }) return bookMenu(pages)
         val rows = mutableListOf<MenuRow>()
         var lastSection = ""
         pages.forEachIndexed { index, page ->
@@ -91,6 +92,23 @@ object ReadingGroups {
             val marked = page.magazine && page.article.isNotEmpty() && page.readKey in read
             val text = if (marked) "${page.label(index)}  已读" else page.label(index)
             rows.add(MenuRow.Item(index, text))
+        }
+        return rows
+    }
+
+    private fun bookMenu(pages: List<Page>): List<MenuRow> {
+        val rows = mutableListOf<MenuRow>()
+        var index = 0
+        while (index < pages.size) {
+            val title = pages[index].article.trim()
+            if (title.isEmpty()) {
+                rows.add(MenuRow.Item(index, pages[index].label(index)))
+                index += 1
+                continue
+            }
+            rows.add(MenuRow.Item(index, title))
+            index += 1
+            while (index < pages.size && pages[index].article.trim() == title) index += 1
         }
         return rows
     }

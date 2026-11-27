@@ -26,7 +26,7 @@ class MimoProtocolTest {
         val json = JSONObject(MimoProtocol.analysisBody("system text", "user text"))
         assertEquals("mimo-v2.6-flash", json.getString("model"))
         assertEquals(true, json.getBoolean("stream"))
-        assertEquals(4096, json.getInt("max_completion_tokens"))
+        assertEquals(8192, json.getInt("max_completion_tokens"))
         assertEquals("disabled", json.getJSONObject("thinking").getString("type"))
         assertEquals("system text", json.getJSONArray("messages").getJSONObject(0).getString("content"))
         assertEquals("user text", json.getJSONArray("messages").getJSONObject(1).getString("content"))

@@ -7,6 +7,13 @@ import org.junit.Test
 
 class BookChaptersTest {
     @Test
+    fun retitleKeepsALongChapterOnOnePage() {
+        val body = (1..500).joinToString(" ") { "word$it" }
+        val pages = BookChapters.retitle("Chapter 1\n\n$body\n\nChapter 2\n\nEnd.")
+        assertEquals(listOf("Chapter 1", "Chapter 2"), pages?.map { it.title })
+    }
+
+    @Test
     fun retitleFindsChaptersAndLeavesUntitledTextAlone() {
         val pages = BookChapters.retitle("Chapter 1\n\nLeft.\n\nChapter 2\n\nRight.")
         assertEquals(listOf("Chapter 1", "Chapter 2"), pages?.map { it.title })

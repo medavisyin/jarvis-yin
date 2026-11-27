@@ -11,7 +11,7 @@ object BookChapters {
 
     data class TocRef(val title: String, val href: String)
 
-    fun retitle(text: String, maxWords: Int = 400): List<Page>? {
+    fun retitle(text: String, maxWords: Int = 8000): List<Page>? {
         val pages = fromPlainText(text, maxWords)
         if (pages.none { it.title.isNotEmpty() }) return null
         return pages

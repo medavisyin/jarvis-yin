@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -197,15 +196,15 @@ fun NotesScreen(
                                 }
                                 if (open) {
                                     Row(
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        Modifier.fillMaxWidth().padding(top = 8.dp),
                                         horizontalArrangement = Arrangement.End,
                                     ) {
-                                        TextButton(onClick = { onShare(note) }) {
-                                            Text("分享", color = readingInk)
-                                        }
-                                        TextButton(onClick = { onDelete(note.id) }) {
-                                            Text("删除", color = readingInk.copy(alpha = 0.45f))
-                                        }
+                                        ChromeMenu(
+                                            listOf(
+                                                ChromeAction("分享") { onShare(note) },
+                                                ChromeAction("删除") { onDelete(note.id) },
+                                            ),
+                                        )
                                     }
                                 }
                             }

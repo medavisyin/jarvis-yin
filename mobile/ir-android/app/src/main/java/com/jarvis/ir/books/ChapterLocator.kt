@@ -56,6 +56,9 @@ object ChapterLocator {
         }
         val lines = sample.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.size < 4) return false
+        val chapterLine = Regex("""^(?:第[0-9一二三四五六七八九十百零]+章|chapter\s+\d+)\s*$""", RegexOption.IGNORE_CASE)
+        val chapterLines = lines.count { chapterLine.matches(it) }
+        if (chapterLines >= 4 && chapterLines.toDouble() / lines.size >= 0.4) return true
         val dotted = lines.count { Regex("""\s+\d{1,3}$""").containsMatchIn(it) }
         return dotted >= 3 && dotted.toDouble() / lines.size >= 0.35
     }

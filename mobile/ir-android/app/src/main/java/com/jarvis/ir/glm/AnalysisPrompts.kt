@@ -9,14 +9,31 @@ object AnalysisPrompts {
         else -> throw IllegalArgumentException("Unknown analysis kind: $kind")
     }
 
-    fun user(kind: String, title: String, chunkIndex: Int, passage: String, hasMore: Boolean): String {
+    fun user(
+        kind: String,
+        title: String,
+        chunkIndex: Int,
+        passage: String,
+        hasMore: Boolean,
+        part: Int = 1,
+        prior: String = "",
+    ): String {
+        val continuing = prior.isNotBlank()
         val task = when (kind) {
-            "vocab" ->
-                "Extract advanced / interesting English usages from this passage. " +
+            "vocab" -> if (continuing) {
+                "Add only advanced / interesting English usages that are not already in the prior analysis. " +
                     "Write explanations and example notes in Simplified Chinese; keep quoted phrases in English."
-            "culture" ->
+            } else {
+                "Extract advanced / interesting English usages from the whole passage, including its middle and end, not only the opening. " +
+                    "Write explanations and example notes in Simplified Chinese; keep quoted phrases in English."
+            }
+            "culture" -> if (continuing) {
+                "Add only socio-cultural annotations that are not already in the prior analysis. " +
+                    "Write the analysis in Simplified Chinese; keep quoted phrases in English."
+            } else {
                 "Produce the socio-cultural annotations for this passage. " +
                     "Write the analysis in Simplified Chinese; keep quoted phrases in English."
+            }
             else -> throw IllegalArgumentException("Unknown analysis kind: $kind")
         }
         val more = if (hasMore) {
@@ -24,12 +41,18 @@ object AnalysisPrompts {
         } else {
             ""
         }
+        val earlier = if (prior.isBlank()) {
+            ""
+        } else {
+            "\nPrior analysis:\n\"\"\"\n$prior\n\"\"\"\n"
+        }
         return "Book/section: $title\n" +
             "Book type: novel\n" +
             "Analysis tab: $kind\n" +
             "Chunk index: $chunkIndex\n" +
-            "Passage part: 1\n" +
+            "Passage part: $part\n" +
             more +
+            earlier +
             "\nPassage:\n\"\"\"\n$passage\n\"\"\"\n\n" +
             task
     }
@@ -46,6 +69,7 @@ Focus ONLY on language worth learning from the passage:
 Rules:
 - Do NOT explain elementary vocabulary a B2 student already knows.
 - Include every item worth learning at this level. Do not cap the list at a fixed number.
+- Read the entire passage. Choose items from the opening, the middle, and the ending. Do not stop after the first pages.
 - Prefer quality: do not pad with weak or below-level items, but do not omit good items.
 - Quote the original phrase, then explain, then give one example.
 - If the passage is mostly simple, say so briefly and still find stretch items that remain.

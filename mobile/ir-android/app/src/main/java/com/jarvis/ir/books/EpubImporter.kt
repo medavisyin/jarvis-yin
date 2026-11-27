@@ -56,7 +56,7 @@ object EpubImporter {
         return Spine(opfDir, spineHrefs, files, opf)
     }
 
-    fun importLocal(input: InputStream, maxWords: Int = 400): List<BookChapters.Page> {
+    fun importLocal(input: InputStream, maxWords: Int = 8000): List<BookChapters.Page> {
         val opened = spine(input)
         val pieces = opened.hrefs.mapNotNull { href ->
             val bytes = htmlBytes(opened.files, opened.opfDir, href) ?: return@mapNotNull null

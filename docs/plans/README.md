@@ -6,6 +6,7 @@ Status overview for all planning documents in this folder.
 
 | Plan | Status | Focus | Canonical Impl Doc |
 |------|--------|-------|-------------------|
+| [mobile-news](2026-11-12-mobile-news.md) | Active | Android 简报：手机自拉 RSS，按天存 JSON，无地图无 RAG | — |
 | [jarvis-next](2026-04-17-jarvis-next.md) | Active | Master roadmap — bug fixes, testing, features | — |
 | [obsidian-docs-enhancement](2026-04-21-obsidian-docs-enhancement.md) | Active | Obsidian vault config, frontmatter, canvas | — |
 | [long-term-scanner](2026-04-27-long-term-scanner.md) | Active | Long-term stock scanner + scanner rename | `implementation/stock/` |

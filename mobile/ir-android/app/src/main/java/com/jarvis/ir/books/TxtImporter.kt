@@ -8,7 +8,7 @@ object TxtImporter {
         return Chunker.chunk(text, maxWords)
     }
 
-    fun importLocal(bytes: ByteArray, maxWords: Int = 400): List<BookChapters.Page> {
+    fun importLocal(bytes: ByteArray, maxWords: Int = 8000): List<BookChapters.Page> {
         val text = String(bytes, StandardCharsets.UTF_8).trim()
         return BookChapters.fromPlainText(text, maxWords)
     }

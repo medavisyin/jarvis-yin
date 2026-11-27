@@ -92,6 +92,20 @@ def test_prev_readable_index_skips_toc():
     assert prev_readable_index(chunks, before=0) is None
 
 
+def test_magazine_import_keeps_a_long_article_and_drops_its_contents_blurb():
+    from intensive_reading.ingest import _magazine_chunks_from_sections
+
+    title = "Elite Young Runners Are Becoming Freakishly Fast"
+    sections = [
+        {"title": title, "text": "A short contents blurb. " * 20},
+        {"title": f"{title} | WIRED", "text": "The full article prose. " * 150},
+    ]
+    chunks = _magazine_chunks_from_sections(sections)
+    assert len(chunks) == 1
+    assert "full article" in chunks[0]["text"]
+    assert "(1)" not in chunks[0]["title"]
+
+
 def test_chunk_magazine_splits_on_article_headings():
     text = (
         "Leaders\n\n"

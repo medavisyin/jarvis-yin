@@ -42,4 +42,33 @@ class AnalysisPromptsTest {
         assertTrue(user.contains("socio-cultural annotations"))
         assertTrue(user.contains("Simplified Chinese"))
     }
+
+    @Test
+    fun continuationCarriesThePartAndPriorAnalysis() {
+        val user = AnalysisPrompts.user(
+            kind = "vocab",
+            title = "Emma",
+            chunkIndex = 0,
+            passage = "Later.",
+            hasMore = false,
+            part = 2,
+            prior = "bank: a financial institution",
+        )
+        assertTrue(user.contains("Passage part: 2"))
+        assertTrue(user.contains("bank: a financial institution"))
+        assertTrue(!user.contains("Passage part: 1"))
+        assertTrue(user.contains("not already in the prior analysis"))
+        assertTrue(!user.contains("Extract advanced / interesting English usages from this passage"))
+        val culture = AnalysisPrompts.user(
+            kind = "culture",
+            title = "Emma",
+            chunkIndex = 0,
+            passage = "Later.",
+            hasMore = false,
+            part = 2,
+            prior = "gloves mark the visit",
+        )
+        assertTrue(culture.contains("not already in the prior analysis"))
+        assertTrue(!culture.contains("Produce the socio-cultural annotations for this passage"))
+    }
 }

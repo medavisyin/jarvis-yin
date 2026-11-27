@@ -24,6 +24,16 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.ir.books.ShelfEntry
 
 @Composable
+private fun BookActions(onRetitle: () -> Unit, onDelete: () -> Unit) {
+    ChromeMenu(
+        listOf(
+            ChromeAction("重切", onRetitle),
+            ChromeAction("删除", onDelete),
+        ),
+    )
+}
+
+@Composable
 fun ShelfScreen(
     books: List<ShelfEntry>,
     onOpen: (ShelfEntry) -> Unit,
@@ -80,8 +90,10 @@ fun ShelfScreen(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                TextButton(onClick = { pendingRetitle = book }) { Text("重切") }
-                TextButton(onClick = { pendingDelete = book }) { Text("删除") }
+                BookActions(
+                    onRetitle = { pendingRetitle = book },
+                    onDelete = { pendingDelete = book },
+                )
             }
         }
     }

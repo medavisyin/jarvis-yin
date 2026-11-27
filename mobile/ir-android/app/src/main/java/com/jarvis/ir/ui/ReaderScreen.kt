@@ -29,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +39,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.jarvis.ir.books.ReadingDisplay
+import com.jarvis.ir.books.ChapterSpan
 import com.jarvis.ir.explain.ExplainCard
 import com.jarvis.ir.mimo.MimoKey
 import com.jarvis.ir.mimo.MimoTtsClient
@@ -72,6 +77,183 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 
 @Composable
+fun ReadingSpeaker(
+    pages: List<String>,
+    titles: List<String>,
+    pageIndex: Int,
+    mimoKey: String,
+    session: SpeakSession,
+    readAloud: ReadAloudControl?,
+    onAutoPage: (Int) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var speaker by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            val created = engine ?: return@TextToSpeech
+            val language = if (status == TextToSpeech.SUCCESS) {
+                created.setLanguage(Locale.US)
+            } else {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            val ready = status == TextToSpeech.SUCCESS &&
+                language != TextToSpeech.LANG_MISSING_DATA &&
+                language != TextToSpeech.LANG_NOT_SUPPORTED
+            Handler(Looper.getMainLooper()).post {
+                speaker = if (ready) created else null
+            }
+        }
+        onDispose {
+            engine?.stop()
+            engine?.shutdown()
+            speaker = null
+        }
+    }
+    session.shownPage = pageIndex
+    session.stopPlayback = { speaker?.stop() }
+    fun stopRead(keepPlace: Boolean) {
+        if (keepPlace && session.placeOffset > 0) session.resumeOffset = session.placeOffset
+        session.stop(keepPlace)
+    }
+    DisposableEffect(Unit) {
+        val prefs = context.getSharedPreferences(MimoKey.PREFS, Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (
+                key == PassageSpeak.PREF_ENGINE ||
+                key == PassageSpeak.PREF_VOICE_EN ||
+                key == PassageSpeak.PREF_VOICE_ZH ||
+                key == PassageSpeak.PREF_STYLE
+            ) {
+                stopRead(true)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            stopRead(false)
+        }
+    }
+    fun startRead() {
+        if (session.busy) {
+            stopRead(true)
+            return
+        }
+        val origin = if (session.resumeOffset > 0 && session.origin >= 0) session.origin else pageIndex
+        val last = pages.lastIndex
+        if (last < 0 || origin !in 0..last) return
+        val end = ChapterSpan.bounds(titles, origin).last.coerceIn(origin, last)
+        val marks = ChapterSpan.marks(pages, origin, end)
+        val text = ChapterSpan.joined(pages, origin..end)
+        if (text.isBlank()) return
+        session.origin = origin
+        val prefs = context.getSharedPreferences(MimoKey.PREFS, Context.MODE_PRIVATE)
+        val selected = PassageSpeak.choice(
+            prefs.getString(PassageSpeak.PREF_ENGINE, null),
+            prefs.getString(PassageSpeak.PREF_VOICE_EN, null),
+            prefs.getString(PassageSpeak.PREF_VOICE_ZH, null),
+            prefs.getString(PassageSpeak.PREF_STYLE, null),
+        )
+        val pageLang = PassageSpeak.lang(text)
+        val gender = if (pageLang == "zh") selected.voiceZh else selected.voiceEn
+        val max = if (selected.engine == "mimo") PassageSpeak.PASSAGE_CHUNK else PassageSpeak.BROWSER_CHUNK
+        val pieces = PassageSpeak.chunks(text, max)
+        if (pieces.isEmpty()) return
+        val found = PassageSpeak.starts(text, pieces)
+        val startAt = PassageSpeak.indexAt(found, session.resumeOffset)
+        session.error = ""
+        session.busy = true
+        session.job = scope.launch {
+            try {
+                if (selected.engine == "mimo") {
+                    val key = try {
+                        MimoKey.require(mimoKey)
+                    } catch (e: Exception) {
+                        session.error = e.message ?: MimoKey.MISSING
+                        return@launch
+                    }
+                    PassageSpeak.playPrefetched(
+                        from = startAt,
+                        until = pieces.size,
+                        fetch = { index ->
+                            val spoken = PassageSpeak.withStyle(pieces[index], selected.style)
+                            MimoTtsClient.wav(key, PassageSpeak.ttsBody(spoken, pageLang, gender))
+                        },
+                        onChunk = { index -> markSpoken(session, marks, pieces, found, index, onAutoPage) },
+                        play = { wav -> playWav(context.cacheDir, wav) },
+                    )
+                } else {
+                    val synth = speaker
+                    if (synth == null) {
+                        session.error = "手机不能朗读"
+                        return@launch
+                    }
+                    applySystemVoice(synth, pageLang, gender)
+                    for (index in startAt until pieces.size) {
+                        if (!isActive) return@launch
+                        markSpoken(session, marks, pieces, found, index, onAutoPage)
+                        speakUtterance(synth, pieces[index])
+                    }
+                }
+                if (isActive) {
+                    session.placeOffset = 0
+                    session.resumeOffset = 0
+                    session.origin = -1
+                    session.highlightPage = -1
+                    session.highlightStart = 0
+                    session.highlightEnd = 0
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: MimoTtsException) {
+                if (isActive) {
+                    session.error = e.message ?: MimoTtsClient.FAILED
+                    if (session.placeOffset > 0) session.resumeOffset = session.placeOffset
+                }
+            } catch (_: Exception) {
+                if (isActive) {
+                    session.error = "朗读失败"
+                    if (session.placeOffset > 0) session.resumeOffset = session.placeOffset
+                }
+            } finally {
+                session.busy = false
+                session.job = null
+            }
+        }
+    }
+    Box {
+        val readLabel = if (session.busy) "停止" else if (session.resumeOffset > 0) "继续" else "阅读全文"
+        if (readAloud != null) {
+            SideEffect {
+                readAloud.toggle = { startRead() }
+                if (readAloud.label != readLabel) readAloud.label = readLabel
+            }
+        }
+        PassageSpeakBar(error = session.error)
+    }
+}
+
+private fun markSpoken(
+    session: SpeakSession,
+    marks: List<ChapterSpan.Mark>,
+    pieces: List<String>,
+    found: List<Int>,
+    index: Int,
+    onAutoPage: (Int) -> Unit,
+) {
+    val offset = found[index]
+    session.placeOffset = offset
+    val (page, local) = ChapterSpan.place(marks, offset)
+    val mark = marks.firstOrNull { it.page == page }
+    val end = if (mark == null) local else (local + pieces[index].length).coerceAtMost(mark.length)
+    session.highlightPage = page
+    session.highlightStart = local
+    session.highlightEnd = end
+    if (page != session.shownPage) onAutoPage(page)
+}
+
+@Composable
 fun ReaderScreen(
     passage: String,
     pipeline: ExplainPipeline,
@@ -85,6 +267,9 @@ fun ReaderScreen(
     onTurn: ((Int) -> Unit)? = null,
     mimoKey: String = "",
     originalBody: (@Composable () -> Unit)? = null,
+    pageIndex: Int = 0,
+    spokenStart: Int = -1,
+    spokenEnd: Int = -1,
     modifier: Modifier = Modifier,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -121,39 +306,21 @@ fun ReaderScreen(
             speakReady = false
         }
     }
-    var readBusy by remember(passage) { mutableStateOf(false) }
-    var readError by remember(passage) { mutableStateOf("") }
-    var resumeOffset by remember(passage) { mutableIntStateOf(0) }
-    var readJob by remember(passage) { mutableStateOf<Job?>(null) }
-    val readPlace = remember(passage) { mutableIntStateOf(0) }
-    fun stopRead(keepPlace: Boolean) {
-        readJob?.cancel()
-        readJob = null
-        speaker?.stop()
-        readBusy = false
-        if (keepPlace && readPlace.intValue > 0) resumeOffset = readPlace.intValue else if (!keepPlace) resumeOffset = 0
-    }
-    DisposableEffect(passage) {
-        val prefs = context.getSharedPreferences(MimoKey.PREFS, Context.MODE_PRIVATE)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (
-                key == PassageSpeak.PREF_ENGINE ||
-                key == PassageSpeak.PREF_VOICE_EN ||
-                key == PassageSpeak.PREF_VOICE_ZH ||
-                key == PassageSpeak.PREF_STYLE
-            ) {
-                stopRead(true)
-            }
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose {
-            prefs.unregisterOnSharedPreferenceChangeListener(listener)
-            stopRead(false)
-        }
-    }
     var glossJob by remember { mutableStateOf<Job?>(null) }
     val scroll = rememberScrollState()
     var viewportHeight by remember { mutableIntStateOf(0) }
+    var columnOrigin by remember { mutableIntStateOf(0) }
+    var textOrigin by remember { mutableIntStateOf(0) }
+    LaunchedEffect(spokenStart, spokenEnd, layout, textOrigin, columnOrigin, viewportHeight) {
+        val result = layout ?: return@LaunchedEffect
+        val range = SpokenFollow.visibleRange(passage.length, spokenStart, spokenEnd) ?: return@LaunchedEffect
+        val top = result.getBoundingBox(range.first)
+        val bottom = result.getBoundingBox(range.last)
+        val lineTop = scroll.value + (textOrigin - columnOrigin) + top.top.toInt()
+        val lineBottom = scroll.value + (textOrigin - columnOrigin) + bottom.bottom.toInt()
+        val next = SpokenFollow.target(scroll.value, viewportHeight, lineTop, lineBottom)
+        if (next != scroll.value) scroll.scrollTo(next)
+    }
     val highlighted = buildAnnotatedString {
         append(passage)
         val indent = ParagraphStyle(
@@ -171,97 +338,21 @@ fun ReaderScreen(
                 hit.end.coerceAtMost(passage.length),
             )
         }
+        if (spokenEnd > spokenStart && spokenStart >= 0 && pageIndex >= 0) {
+            addStyle(
+                SpanStyle(background = readingInk.copy(alpha = 0.18f)),
+                spokenStart.coerceAtMost(passage.length),
+                spokenEnd.coerceAtMost(passage.length),
+            )
+        }
     }
 
-    fun startRead() {
-        if (readBusy) {
-            stopRead(true)
-            return
-        }
-        val text = passage.trim()
-        if (text.isEmpty()) return
-        val prefs = context.getSharedPreferences(MimoKey.PREFS, Context.MODE_PRIVATE)
-        val selected = PassageSpeak.choice(
-            prefs.getString(PassageSpeak.PREF_ENGINE, null),
-            prefs.getString(PassageSpeak.PREF_VOICE_EN, null),
-            prefs.getString(PassageSpeak.PREF_VOICE_ZH, null),
-            prefs.getString(PassageSpeak.PREF_STYLE, null),
-        )
-        val pageLang = PassageSpeak.lang(text)
-        val gender = if (pageLang == "zh") selected.voiceZh else selected.voiceEn
-        val max = if (selected.engine == "mimo") PassageSpeak.PASSAGE_CHUNK else PassageSpeak.BROWSER_CHUNK
-        val pieces = PassageSpeak.chunks(text, max)
-        if (pieces.isEmpty()) return
-        val found = PassageSpeak.starts(text, pieces)
-        val startAt = PassageSpeak.indexAt(found, resumeOffset)
-        readError = ""
-        readBusy = true
-        readJob = scope.launch {
-            try {
-                if (selected.engine == "mimo") {
-                    val key = try {
-                        MimoKey.require(mimoKey)
-                    } catch (e: Exception) {
-                        readError = e.message ?: MimoKey.MISSING
-                        return@launch
-                    }
-                    PassageSpeak.playPrefetched(
-                        from = startAt,
-                        until = pieces.size,
-                        fetch = { index ->
-                            val spoken = PassageSpeak.withStyle(pieces[index], selected.style)
-                            MimoTtsClient.wav(key, PassageSpeak.ttsBody(spoken, pageLang, gender))
-                        },
-                        onChunk = { index -> readPlace.intValue = found[index] },
-                        play = { wav -> playWav(context.cacheDir, wav) },
-                    )
-                } else {
-                    val synth = speaker
-                    if (synth == null) {
-                        readError = "手机不能朗读"
-                        return@launch
-                    }
-                    applySystemVoice(synth, pageLang, gender)
-                    for (index in startAt until pieces.size) {
-                        if (!isActive) return@launch
-                        readPlace.intValue = found[index]
-                        speakUtterance(synth, pieces[index])
-                    }
-                }
-                if (isActive) {
-                    readPlace.intValue = 0
-                    resumeOffset = 0
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: MimoTtsException) {
-                if (isActive) {
-                    readError = e.message ?: MimoTtsClient.FAILED
-                    if (readPlace.intValue > 0) resumeOffset = readPlace.intValue
-                }
-            } catch (_: Exception) {
-                if (isActive) {
-                    readError = "朗读失败"
-                    if (readPlace.intValue > 0) resumeOffset = readPlace.intValue
-                }
-            } finally {
-                readBusy = false
-                readJob = null
-            }
-        }
-    }
     Box(modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             .background(readingPaper),
     ) {
-    PassageSpeakBar(
-        speaking = readBusy,
-        canResume = resumeOffset > 0,
-        error = readError,
-        onToggle = { startRead() },
-    )
     if (originalBody != null) {
         Box(Modifier.weight(1f).fillMaxWidth()) { originalBody() }
     } else {
@@ -270,6 +361,7 @@ fun ReaderScreen(
             .weight(1f)
             .padding(horizontal = 28.dp, vertical = 12.dp)
             .onSizeChanged { viewportHeight = it.height }
+            .onGloballyPositioned { columnOrigin = it.positionInRoot().y.roundToInt() }
             .verticalScroll(scroll),
     ) {
         if (!heading.isNullOrBlank()) {
@@ -293,7 +385,9 @@ fun ReaderScreen(
                     color = readingInk,
                 ),
                 onTextLayout = { layout = it },
-                modifier = Modifier.pointerInput(passage, onTurn) {
+                modifier = Modifier
+                    .onGloballyPositioned { textOrigin = it.positionInRoot().y.roundToInt() }
+                    .pointerInput(passage, onTurn) {
                     detectTapGestures(
                         onLongPress = { offset ->
                             val index = indexAt(layout, passage, offset) ?: return@detectTapGestures

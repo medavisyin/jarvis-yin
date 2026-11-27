@@ -190,6 +190,26 @@ html[data-theme="reading"] {
   background: color-mix(in oklch, var(--foreground) 28%, transparent);
 }
 
+.reading-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.reading-pane > .reading-passage,
+.reading-pane > .reading-analysis {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: color-mix(in oklch, #2a261f 32%, transparent) transparent;
+}
+.reading-pane > .reading-passage::-webkit-scrollbar-thumb,
+.reading-pane > .reading-analysis::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, #2a261f 28%, transparent);
+}
+
 .reading-paper {
   color: #2a261f;
   background: #f6f1e7;
@@ -204,6 +224,8 @@ html[data-theme="reading"] .reading-paper {
 }
 
 .reading-passage {
+  box-sizing: border-box;
+  padding-inline: 1.75rem;
   font-family: Literata, Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
   font-size: var(--reading-font-size, 18px);
   line-height: var(--reading-line-height, 1.72);
@@ -212,8 +234,11 @@ html[data-theme="reading"] .reading-paper {
 }
 
 .reading-epub {
-  width: min(100%, 40rem);
-  margin-inline: auto;
+  width: 100%;
+  background: #f6f1e7;
+}
+.reading-epub body {
+  background: #f6f1e7 !important;
 }
 
 .reading-epub img,
@@ -232,6 +257,7 @@ html[data-theme="reading"] .reading-paper {
 
 .reading-pdf .react-pdf__Page {
   margin: 0 auto 12px;
+  background: #f6f1e7 !important;
 }
 
 .reading-analysis h2,

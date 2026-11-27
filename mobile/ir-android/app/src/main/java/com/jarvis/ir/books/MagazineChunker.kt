@@ -123,7 +123,7 @@ object MagazineChunker {
                         continue
                     }
                 }
-                val parts = splitWords(text, 1200)
+                val parts = splitWords(text, 8000)
                 parts.forEachIndexed { j, part ->
                     var partTitle = headlineFromText(part).ifBlank { "Article ${chunks.size + 1}" }
                     if (parts.size > 1) partTitle = "$partTitle (${j + 1})"
@@ -137,7 +137,7 @@ object MagazineChunker {
             }
             chunks.add(MagazineChunk(title, text, isTocText(text)))
         }
-        return polish(splitOversized(chunks))
+        return polish(splitOversized(dropTitlePreviews(chunks)))
     }
 
     fun fromPages(pages: List<String>): List<MagazineChunk> {
@@ -146,7 +146,7 @@ object MagazineChunker {
         val raw = grouped.ifEmpty {
             chunkText(pages.filter { it.isNotBlank() }.joinToString("\n\n"))
         }
-        return polish(splitOversized(raw))
+        return polish(splitOversized(dropTitlePreviews(raw)))
     }
 
     fun selected(chunks: List<MagazineChunk>): List<MagazineChunk> {
@@ -254,7 +254,29 @@ object MagazineChunker {
         return if (better.isNotEmpty()) chunk.copy(title = better) else chunk
     }
 
-    private fun splitOversized(chunks: List<MagazineChunk>, maxWords: Int = 1200): List<MagazineChunk> {
+    private fun titleKey(title: String): String {
+        return normalizeTitle(title)
+            .replace(Regex("""\s*\(\d+\)\s*$"""), "")
+            .replace(Regex("""\s*\|\s*wired\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .lowercase()
+    }
+
+    private fun dropTitlePreviews(chunks: List<MagazineChunk>): List<MagazineChunk> {
+        return chunks.filterIndexed { index, chunk ->
+            val key = titleKey(chunk.title)
+            val words = wordCount(chunk.text)
+            if (key.isEmpty() || words >= 250) return@filterIndexed true
+            val later = chunks.drop(index + 1).any { candidate ->
+                val laterWords = wordCount(candidate.text)
+                titleKey(candidate.title) == key && laterWords >= 400 && laterWords >= words * 3
+            }
+            !later
+        }
+    }
+
+    private fun splitOversized(chunks: List<MagazineChunk>, maxWords: Int = 8000): List<MagazineChunk> {
         val out = mutableListOf<MagazineChunk>()
         for (chunk in chunks) {
             if (wordCount(chunk.text) <= maxWords) {

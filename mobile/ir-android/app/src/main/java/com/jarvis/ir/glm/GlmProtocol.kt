@@ -10,7 +10,7 @@ object GlmProtocol {
         val root = JSONObject()
         root.put("model", MODEL)
         root.put("stream", true)
-        root.put("max_tokens", 4096)
+        root.put("max_tokens", 8192)
         root.put("thinking", JSONObject().put("type", "disabled"))
         val messages = org.json.JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", system))

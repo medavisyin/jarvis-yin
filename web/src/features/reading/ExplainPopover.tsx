@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { apiJson, apiSsePost } from "@/lib/api";
 import { normalizeSelectionText } from "@/lib/selection";
 import { canSaveExplainNote, formatExplainNote } from "@/lib/explainNote";
+import { sentenceAround } from "@/lib/readingNotes";
 import { placeFixedNearRect } from "@/lib/placeFixedNearRect";
 import { browserSpeakRate, normalizeSpeakRate, type SpeakRate } from "@/lib/speakRate";
 import { Button } from "@/components/ui/button";
@@ -220,15 +221,20 @@ export function ExplainPopover({
     }
   }
 
-  async function saveNote() {
-    const selected = saved.current?.text || "";
-    if (!canSaveExplainNote({ explanation: body, busy }) || !selected) return;
+  async function savePassage(mode: "word" | "sentence" | "explained") {
+    const sel = saved.current;
+    const selected =
+      mode === "sentence"
+        ? sentenceAround(sel?.context || "", sel?.text || "")
+        : (sel?.text || "").trim();
+    const explanation = canSaveExplainNote({ explanation: body, busy: false }) ? body.trim() : "";
+    if (!selected || (mode === "explained" && !canSaveExplainNote({ explanation: body, busy }))) return;
     setNoteBusy(true);
     setNoteHint("");
     try {
       const note = formatExplainNote({
         selected,
-        explanation: body,
+        explanation: mode === "explained" ? body : explanation,
         bookId,
         bookTitle,
         chunkTitle: title,
@@ -261,14 +267,18 @@ export function ExplainPopover({
             visibility: btnPos.ready ? "visible" : "hidden",
           }}
         >
-          <Button
-            type="button"
-            size="sm"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void explain()}
-          >
-            解释
-          </Button>
+          <span className="flex gap-1">
+            <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => void explain()}>
+              解释
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={noteBusy} onMouseDown={(e) => e.preventDefault()} onClick={() => void savePassage("word")}>
+              笔记
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={noteBusy} onMouseDown={(e) => e.preventDefault()} onClick={() => void savePassage("sentence")}>
+              摘句
+            </Button>
+          </span>
+          {noteHint && !open ? <span className="text-muted-foreground ml-1 text-xs">{noteHint}</span> : null}
         </span>
       ) : null}
       {open && btn ? (
@@ -306,7 +316,7 @@ export function ExplainPopover({
                 variant="ghost"
                 disabled={noteBusy || !canSaveExplainNote({ explanation: body, busy })}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void saveNote()}
+                onClick={() => void savePassage("explained")}
               >
                 {noteBusy ? "…" : "加入笔记"}
               </Button>

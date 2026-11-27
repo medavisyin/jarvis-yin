@@ -17,6 +17,8 @@ describe("formatExplainNote", () => {
     expect(note.content).toContain("16");
     expect(note.content).toContain("Chapter 16");
     expect(note.content).toContain("国会议员");
+    expect(note.explanation).toBe("国会议员");
+    expect(note.book_title).toBe("A Promised Land");
     expect(note.tags).toEqual(["intensive_reading", "promised-land"]);
     expect(note.session_type).toBe("intensive_reading");
   });

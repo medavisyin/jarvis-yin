@@ -11,7 +11,7 @@ class GlmProtocolTest {
         val json = JSONObject(GlmProtocol.body("system text", "user text"))
         assertEquals("glm-4.7-flash", json.getString("model"))
         assertEquals(true, json.getBoolean("stream"))
-        assertEquals(4096, json.getInt("max_tokens"))
+        assertEquals(8192, json.getInt("max_tokens"))
         assertEquals("disabled", json.getJSONObject("thinking").getString("type"))
         assertEquals("system text", json.getJSONArray("messages").getJSONObject(0).getString("content"))
         assertFalse(json.toString().contains("sk-"))

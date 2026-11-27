@@ -37,6 +37,23 @@ class GlmAnalysisTest {
     }
 
     @Test
+    fun longPassageIsSentInPartsWithPriorAnalysis() {
+        val passage = "word ".repeat(13000)
+        val bodies = mutableListOf<String>()
+        val analysis = GlmAnalysis(key = { "sk-1234567890abcd" }) { _, body, emit ->
+            bodies.add(body)
+            emit("part${bodies.size}")
+        }
+        val emitted = StringBuilder()
+        analysis.run("vocab", "Emma", 0, passage) { emitted.append(it) }
+        assertTrue(bodies.size >= 2)
+        val second = JSONObject(bodies[1]).getJSONArray("messages").getJSONObject(1).getString("content")
+        assertTrue(second.contains("Passage part: 2"))
+        assertTrue(second.contains("part1"))
+        assertTrue(emitted.toString().contains("part1\n\npart2"))
+    }
+
+    @Test
     fun lateDeltaFromAnOldRequestIsDropped() {
         val current = Any()
         val previous = Any()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiJson } from "@/lib/api";
 import { renderReportMarkdown } from "@/lib/dailyFetch";
+import { groupNotesByBook, shareText } from "@/lib/readingNotes";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +10,8 @@ type Note = {
   id: string;
   title?: string;
   content?: string;
+  book_title?: string;
+  explanation?: string;
   created_at?: string;
   tags?: string[];
 };
@@ -47,6 +50,72 @@ export function NotesPanel() {
     await load();
   }
 
+  async function share(note: Note) {
+    const extra = note.explanation && !(note.content || "").includes(note.explanation) ? note.explanation : "";
+    const body = shareText(note.book_title || note.title || "", note.content || "", extra);
+    try {
+      await navigator.clipboard.writeText(body);
+      setError("已复制，可以分享");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  function noteCard(n: Note) {
+    return (
+      <div key={n.id} className="rounded-lg border p-2">
+        <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setOpenId((id) => (id === n.id ? "" : n.id))}>
+          <span className="font-medium">{n.title || (n.content || "").slice(0, 80)}</span>
+          <span className="text-muted-foreground ml-auto text-xs">{(n.created_at || "").slice(0, 10)}</span>
+        </button>
+        {openId === n.id ? (
+          <div className="mt-2 space-y-2">
+            {editing === n.id ? (
+              <>
+                <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => void save(n.id)}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditing("")}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-sm" dangerouslySetInnerHTML={{ __html: renderReportMarkdown(n.content || "") }} />
+                {n.explanation && !(n.content || "").includes(n.explanation) ? (
+                  <div className="text-sm" dangerouslySetInnerHTML={{ __html: renderReportMarkdown(n.explanation) }} />
+                ) : null}
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void share(n)}>
+                    分享
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(n.id);
+                      setDraft(n.content || "");
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void remove(n.id)}>
+                    删除
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  const grouped = groupNotesByBook(notes);
+
   return (
     <Card>
       <CardHeader>
@@ -68,60 +137,20 @@ export function NotesPanel() {
             No notes yet. Save assistant replies from Chat (coming next on Chat page).
           </p>
         ) : (
-          notes.map((n) => (
-            <div key={n.id} className="rounded-lg border p-2">
-              <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setOpenId((id) => (id === n.id ? "" : n.id))}>
-                <span className="font-medium">{n.title || (n.content || "").slice(0, 80)}</span>
-                <span className="text-muted-foreground ml-auto text-xs">{(n.created_at || "").slice(0, 10)}</span>
-              </button>
-              {openId === n.id ? (
-                <div className="mt-2 space-y-2">
-                  {editing === n.id ? (
-                    <>
-                      <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} />
-                      <div className="flex gap-2">
-                        <Button size="sm" onClick={() => void save(n.id)}>
-                          Save
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setEditing("")}>
-                          Cancel
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div
-                        className="text-sm"
-                        dangerouslySetInnerHTML={{ __html: renderReportMarkdown(n.content || "") }}
-                      />
-                      <div className="flex flex-wrap gap-1">
-                        {(n.tags || []).map((t) => (
-                          <span key={t} className="bg-muted rounded px-1 text-[10px]">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setEditing(n.id);
-                            setDraft(n.content || "");
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => void remove(n.id)}>
-                          Delete
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : null}
-            </div>
-          ))
+          <>
+            {grouped.books.map((group) => (
+              <section key={group.book} className="space-y-2">
+                <h3 className="text-sm font-semibold">{group.book}</h3>
+                {group.notes.map(noteCard)}
+              </section>
+            ))}
+            {grouped.other.length ? (
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold">其他</h3>
+                {grouped.other.map(noteCard)}
+              </section>
+            ) : null}
+          </>
         )}
       </CardContent>
     </Card>

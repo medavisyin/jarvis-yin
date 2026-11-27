@@ -26,6 +26,14 @@ class PageAnalysisStoreTest {
     }
 
     @Test
+    fun anOlderPageOnlyRecordIsNotTheChapterAnalysis() {
+        val root = Files.createTempDirectory("analysis-old").toFile()
+        File(root, "book.analyses.json").writeText("""{"0":{"vocab":"only the first slice"}}""")
+        assertEquals("", PageAnalysisStore(root).load("book", 0, "vocab"))
+        root.deleteRecursively()
+    }
+
+    @Test
     fun blankTextAndUnknownKindDoNotWrite() {
         val root = Files.createTempDirectory("analysis-blank").toFile()
         val store = PageAnalysisStore(root)

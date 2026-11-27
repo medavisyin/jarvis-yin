@@ -195,6 +195,15 @@ def render_epub_document(filepath: str, href: str, asset_prefix: str) -> str:
     for style_tag in soup.find_all("style"):
         if style_tag.string:
             style_tag.string.replace_with(_rewrite_css(style_tag.string, wanted, asset_prefix))
+    paper = soup.new_tag("style")
+    paper.string = "html,body{background:#f6f1e7 !important;background-color:#f6f1e7 !important;}"
+    if soup.head is None:
+        head = soup.new_tag("head")
+        if soup.html is not None:
+            soup.html.insert(0, head)
+        else:
+            soup.insert(0, head)
+    soup.head.append(paper)
     return str(soup)
 
 

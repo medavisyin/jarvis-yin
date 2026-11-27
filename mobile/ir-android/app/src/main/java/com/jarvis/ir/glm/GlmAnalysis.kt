@@ -14,11 +14,12 @@ class GlmAnalysis(
 ) {
     fun run(kind: String, title: String, chunkIndex: Int, passage: String, emit: (String) -> Unit) {
         val apiKey = GlmKey.require(key())
-        val slice = PassageWindow.slice(passage)
-        val body = GlmProtocol.body(
-            AnalysisPrompts.system(kind),
-            AnalysisPrompts.user(kind, title, chunkIndex, slice.text, slice.hasMore),
-        )
-        transport.post(apiKey, body, emit)
+        AnalysisSequence.run(passage, emit) { part, slice, prior, partEmit ->
+            val body = GlmProtocol.body(
+                AnalysisPrompts.system(kind),
+                AnalysisPrompts.user(kind, title, chunkIndex, slice.text, slice.hasMore, part, prior),
+            )
+            transport.post(apiKey, body, partEmit)
+        }
     }
 }

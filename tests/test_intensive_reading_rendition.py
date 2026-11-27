@@ -77,6 +77,7 @@ def test_spine_lists_chapter_and_document_keeps_image(tmp_path: Path):
     assert "onclick" not in html.lower()
     assert 'src="/books/demo/asset?path=OEBPS/images/pic.png"' in html
     assert "The ship sailed." in html
+    assert "#f6f1e7" in html
     assert 'href="/books/demo/asset?path=OEBPS/styles/book.css"' in html
 
 
@@ -211,3 +212,11 @@ def test_long_title_and_excerpt_find_the_opening_page():
     assert page_for_chapter(pages, long_title) == 1
     assert page_for_chapter(pages, "Chapter 1 (1)", "WE WERE FRACTIOUS AND overpaid.") == 2
     assert page_for_chapter(pages, "Chapter 1") is None
+
+
+def test_bare_chapter_list_is_not_the_chapter_page():
+    pages = [
+        "项塔兰\n前言\n第一章\n第二章\n第三章\n第四章\n第五章\n第六章",
+        "第三章\n“你是说我们终于要去看真正的买卖。”",
+    ]
+    assert page_for_heading(pages, "第三章") == 1

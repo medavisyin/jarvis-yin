@@ -10,6 +10,10 @@ _TOC_HEADING = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _PAGE_DOTS = re.compile(r"\.{3,}\s*\d+\s*$", re.MULTILINE)
+_CHAPTER_LINE = re.compile(
+    r"^(?:第[0-9一二三四五六七八九十百零]+章|chapter\s+\d+)\s*$",
+    re.IGNORECASE,
+)
 
 
 def is_toc_text(text: str) -> bool:
@@ -25,6 +29,9 @@ def is_toc_text(text: str) -> bool:
     dotted = sum(1 for ln in lines if _PAGE_DOTS.search(ln) or re.search(r"\s+\d{1,3}$", ln))
     # Short lines that look like a contents list
     short = sum(1 for ln in lines if len(ln) < 60)
+    chapter_lines = sum(1 for ln in lines if _CHAPTER_LINE.match(ln))
+    if chapter_lines >= 4 and chapter_lines / max(len(lines), 1) >= 0.4:
+        return True
     if dotted >= 3 and dotted / max(len(lines), 1) >= 0.35:
         return True
     if _TOC_HEADING.search(sample[:200]) and short / max(len(lines), 1) >= 0.7:
@@ -120,6 +127,43 @@ _NAV_TRAIL = re.compile(
     r"(?:\s*\|\s*(?:Next|Previous|Section\s+menu|Main\s+menu|章节菜单|主菜单)\s*)+\s*\|?\s*$",
     re.I,
 )
+
+
+def article_title_key(title: str) -> str:
+    """Compare article names without part numbers or a trailing magazine brand."""
+    t = normalize_magazine_section_title(title)
+    t = re.sub(r"\s*\(\d+\)\s*$", "", t)
+    t = re.sub(r"\s*\|\s*wired\s*$", "", t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def drop_magazine_title_previews(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop a short contents blurb when the same article appears later in full."""
+    kept: list[dict[str, Any]] = []
+    for index, chunk in enumerate(chunks):
+        key = article_title_key(str(chunk.get("title") or ""))
+        words = len(str(chunk.get("text") or "").split())
+        if key and words < 250 and _later_full_article(chunks, index, key, words):
+            continue
+        kept.append(chunk)
+    for index, chunk in enumerate(kept):
+        chunk["chunk_index"] = index
+    return kept
+
+
+def _later_full_article(
+    chunks: list[dict[str, Any]],
+    index: int,
+    key: str,
+    words: int,
+) -> bool:
+    for later in chunks[index + 1 :]:
+        if article_title_key(str(later.get("title") or "")) != key:
+            continue
+        later_words = len(str(later.get("text") or "").split())
+        if later_words >= 400 and later_words >= words * 3:
+            return True
+    return False
 
 
 def normalize_magazine_section_title(title: str) -> str:

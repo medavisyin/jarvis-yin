@@ -20,6 +20,7 @@ from intensive_reading.chunking import (
     chunk_magazine_text,
     chunk_novel_from_outline,
     chunk_novel_pages,
+    drop_magazine_title_previews,
     is_toc_text,
     is_weak_magazine_title,
     next_readable_index,
@@ -133,9 +134,9 @@ def _split_text_by_max_words(text: str, max_words: int) -> list[str]:
 
 def _split_oversized_chunks(
     chunks: list[dict[str, Any]],
-    max_words: int = 1200,
+    max_words: int = 8000,
 ) -> list[dict[str, Any]]:
-    """Re-split any chunk that is far too large for reading/RAG."""
+    """Re-split only a chapter or article that is far too large for reading."""
     if not chunks:
         return chunks
     out: list[dict[str, Any]] = []
@@ -308,7 +309,7 @@ def _magazine_chunks_from_sections(sections: list[dict[str, Any]]) -> list[dict[
                 if not is_weak_magazine_title(cand.get("title") or ""):
                     chunks.append(cand)
                     continue
-            parts = _split_text_by_max_words(text, 1200)
+            parts = _split_text_by_max_words(text, 8000)
             for j, part in enumerate(parts):
                 ht = _headline_from_text(part) or f"Article {len(chunks) + 1}"
                 if len(parts) > 1:
@@ -334,7 +335,7 @@ def _magazine_chunks_from_sections(sections: list[dict[str, Any]]) -> list[dict[
                 "is_toc": is_toc_text(text),
             }
         )
-    return _split_oversized_chunks(chunks)
+    return _split_oversized_chunks(drop_magazine_title_previews(chunks))
 
 
 def build_chunks(extracted: dict[str, Any], book_type: str) -> list[dict[str, Any]]:
@@ -354,13 +355,17 @@ def build_chunks(extracted: dict[str, Any], book_type: str) -> list[dict[str, An
             if outline:
                 chunks = chunk_magazine_from_outline(pages, outline)
                 if chunks:
-                    return _split_oversized_chunks(chunks)
+                    return _split_oversized_chunks(drop_magazine_title_previews(chunks))
             chunks = chunk_magazine_by_page_headings(pages)
             if chunks:
-                return _polish_magazine_chunk_titles(_split_oversized_chunks(chunks))
+                return _polish_magazine_chunk_titles(
+                    _split_oversized_chunks(drop_magazine_title_previews(chunks))
+                )
             full = "\n\n".join(p for p in pages if p)
             chunks = chunk_magazine_text(full)
-            return _polish_magazine_chunk_titles(_split_oversized_chunks(chunks))
+            return _polish_magazine_chunk_titles(
+                _split_oversized_chunks(drop_magazine_title_previews(chunks))
+            )
         return []
 
     # novel / ebook
@@ -635,7 +640,7 @@ def repair_book_title(books_dir: str, book_id: str) -> Optional[dict[str, Any]]:
 def rechunk_oversized_book(
     books_dir: str,
     book_id: str,
-    max_words: int = 1200,
+    max_words: int = 8000,
 ) -> tuple[list[dict[str, Any]], bool]:
     """
     Re-split oversized chunks on disk. Returns (chunks, changed).

@@ -89,6 +89,32 @@ class ReadingDisplayTest {
     }
 
     @Test
+    fun spokenHighlightSkipsTheLiftedChapterLine() {
+        val raw = "CHAPTER 1\n\nOnce there was a river."
+        val body = ReadingDisplay.show(novelPage(article = "Chapter 1", part = 1, parts = 2), raw).body
+        val start = raw.indexOf("river")
+        val (from, to) = ReadingDisplay.highlightIn(raw, body, start, start + "river".length)
+        assertEquals("river", body.substring(from, to))
+    }
+
+    @Test
+    fun spokenHighlightStaysWhenTheBodyIsTheRawText() {
+        val raw = "Once there was a river."
+        val (from, to) = ReadingDisplay.highlightIn(raw, raw, 5, 9)
+        assertEquals(5, from)
+        assertEquals(9, to)
+    }
+
+    @Test
+    fun spokenHighlightInsideTheLiftedLineIsHidden() {
+        val raw = "CHAPTER 1\n\nOnce there was a river."
+        val body = ReadingDisplay.show(novelPage(article = "Chapter 1", part = 1, parts = 2), raw).body
+        val (from, to) = ReadingDisplay.highlightIn(raw, body, 0, 4)
+        assertEquals(-1, from)
+        assertEquals(-1, to)
+    }
+
+    @Test
     fun novelFirstPageLiftsAMatchingChapterLine() {
         val page = novelPage(article = "Chapter 1", part = 1, parts = 2)
         val shown = ReadingDisplay.show(page, "CHAPTER 1\n\nOnce there was a river.")

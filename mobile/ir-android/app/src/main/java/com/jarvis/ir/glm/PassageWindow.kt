@@ -3,7 +3,7 @@ package com.jarvis.ir.glm
 data class Slice(val text: String, val hasMore: Boolean)
 
 object PassageWindow {
-    const val WINDOW = 12000
+    const val WINDOW = 60000
 
     fun slice(passage: String, window: Int = WINDOW): Slice {
         if (passage.length <= window) return Slice(passage, false)

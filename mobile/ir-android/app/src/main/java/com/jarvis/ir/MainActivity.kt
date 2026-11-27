@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,14 +45,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.jarvis.ir.analysis.AnalysisFinish
 import com.jarvis.ir.analysis.AnalysisRestore
-import com.jarvis.ir.analysis.AnalysisSave
+import com.jarvis.ir.analysis.AnalysisTurn
 import com.jarvis.ir.analysis.AnalysisView
 import com.jarvis.ir.analysis.AnalysisShare
 import com.jarvis.ir.analysis.PageAnalysisStore
 import com.jarvis.ir.books.BookChapters
 import com.jarvis.ir.books.BookOpen
 import com.jarvis.ir.books.ChapterJump
+import com.jarvis.ir.books.ChapterSpan
 import com.jarvis.ir.books.ReadingDisplay
 import com.jarvis.ir.books.ReadingGroups
 import com.jarvis.ir.books.EconomistMessages
@@ -90,12 +93,18 @@ import com.jarvis.ir.glm.GlmProtocol
 import com.jarvis.ir.glm.HttpGlmTransport
 import com.jarvis.ir.glm.StreamGate
 import com.jarvis.ir.ui.AnalysisPane
+import com.jarvis.ir.ui.ChromeAction
+import com.jarvis.ir.ui.ChromeMenu
 import com.jarvis.ir.ui.EconomistPicker
 import com.jarvis.ir.ui.NotesScreen
 import com.jarvis.ir.ui.showPageControls
+import com.jarvis.ir.ui.ReadAloudControl
 import com.jarvis.ir.ui.ReaderScreen
+import com.jarvis.ir.ui.ReadingSpeaker
+import com.jarvis.ir.ui.SpeakTurn
 import com.jarvis.ir.ui.SettingsDialog
 import com.jarvis.ir.ui.ShelfScreen
+import com.jarvis.ir.ui.SpeakSession
 import com.jarvis.ir.ui.analysisBesidePassage
 import com.jarvis.ir.ui.OriginalDocument
 import com.jarvis.ir.ui.readingInk
@@ -113,6 +122,7 @@ class MainActivity : ComponentActivity() {
     private var chunks by mutableStateOf(listOf<String>())
     private var chunkTitles by mutableStateOf(listOf<String>())
     private var chunkIndex by mutableIntStateOf(0)
+    private val speakSession = SpeakSession()
     private val chapterJump = ChapterJump()
     private var chapterJumpTick by mutableIntStateOf(0)
     private var showChapters by mutableStateOf(false)
@@ -153,6 +163,7 @@ class MainActivity : ComponentActivity() {
     private var analysisKind by mutableStateOf<String?>(null)
     private var analysisSaved by mutableStateOf(false)
     private var showAnalysis by mutableStateOf(false)
+    private var readingNarrow by mutableStateOf(true)
     private var analysisJob: Job? = null
     private var analysisTransport: Any? = null
 
@@ -194,6 +205,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val scope = rememberCoroutineScope()
+                val readAloud = remember { ReadAloudControl() }
                 val readingPages = ReadingGroups.pages(chunkTitles, chunks)
                 val shelfCaptions = remember(shelfBooks, showShelf) {
                     if (!showShelf) {
@@ -204,23 +216,49 @@ class MainActivity : ComponentActivity() {
                 }
                 Column(Modifier.fillMaxSize().background(readingPaper)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showNotes) {
-                            TextButton(onClick = { showNotes = false }) { Text("返回") }
+                        val pageControls = showPageControls(showNotes, showShelf, chunks.isNotEmpty())
+                        val hereNow = readingPages.getOrNull(chunkIndex)
+                        val nextArticle = if (pageControls && hereNow != null) {
+                            ReadingGroups.nextStart(readingPages, chunkIndex)
                         } else {
-                            if (!showShelf) {
-                                TextButton(onClick = {
-                                    chapterJump.reset()
-                                    resetAnalysis()
-                                    showShelf = true
-                                }) { Text("书架") }
+                            null
+                        }
+                        val menuActions = buildList {
+                            if (showNotes) {
+                                add(ChromeAction("返回") { showNotes = false })
+                            } else {
+                                if (!showShelf) {
+                                    add(ChromeAction("书架") {
+                                        chapterJump.reset()
+                                        resetAnalysis()
+                                        showShelf = true
+                                    })
+                                }
+                                add(ChromeAction("笔记") {
+                                    notes = noteStore.list()
+                                    showNotes = true
+                                })
                             }
-                            TextButton(onClick = {
-                                notes = noteStore.list()
-                                showNotes = true
-                            }) { Text("笔记") }
+                            if (pageControls) {
+                                val aloud = readAloud.label
+                                if (aloud != null) {
+                                    add(ChromeAction(aloud) { readAloud.toggle?.invoke() })
+                                }
+                                if (readingNarrow) {
+                                    add(ChromeAction("分析") { showAnalysis = true })
+                                }
+                                if (nextArticle != null) {
+                                    add(ChromeAction("下一篇") {
+                                        chapterJump.request(nextArticle)
+                                        chapterJumpTick += 1
+                                    })
+                                }
+                                add(ChromeAction("章节") { showChapters = true })
+                            }
+                            add(ChromeAction("设置") { showSettings = true })
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -230,12 +268,8 @@ class MainActivity : ComponentActivity() {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val here = readingPages.getOrNull(chunkIndex)
-                            val chrome = if (
-                                showPageControls(showNotes, showShelf, chunks.isNotEmpty()) &&
-                                here != null
-                            ) {
-                                ReadingDisplay.chrome(here, chunkIndex)
+                            val chrome = if (pageControls && hereNow != null) {
+                                ReadingDisplay.chrome(hereNow, chunkIndex)
                             } else {
                                 null
                             }
@@ -258,31 +292,15 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        if (showPageControls(showNotes, showShelf, chunks.isNotEmpty())) {
+                        if (pageControls) {
                             Text(
                                 "${chunkIndex + 1}/${chunks.size}",
-                                color = readingInk,
-                                fontSize = 14.sp,
-                                modifier = Modifier.padding(end = 4.dp),
+                                color = readingInk.copy(alpha = 0.55f),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(end = 10.dp),
                             )
-                            val here = readingPages.getOrNull(chunkIndex)
-                            val nextArticle = if (here != null) {
-                                ReadingGroups.nextStart(readingPages, chunkIndex)
-                            } else {
-                                null
-                            }
-                            if (nextArticle != null) {
-                                TextButton(
-                                    onClick = {
-                                        chapterJump.request(nextArticle)
-                                        chapterJumpTick += 1
-                                    },
-                                    modifier = Modifier.width(72.dp),
-                                ) { Text("下一篇") }
-                            }
-                            TextButton(onClick = { showChapters = true }) { Text("章节") }
                         }
-                        TextButton(onClick = { showSettings = true }) { Text("设置") }
+                        ChromeMenu(menuActions)
                     }
                     if (showNotes) {
                         NotesScreen(
@@ -313,8 +331,24 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f),
                         )
                     } else if (chunks.isNotEmpty()) {
+                        Column(Modifier.weight(1f)) {
+                        ReadingSpeaker(
+                            pages = chunks,
+                            titles = chunkTitles,
+                            pageIndex = chunkIndex,
+                            mimoKey = mimoKey,
+                            session = speakSession,
+                            readAloud = readAloud,
+                            onAutoPage = { page ->
+                                speakSession.armedPage = page
+                                chapterJump.request(page)
+                                chapterJumpTick += 1
+                                moveChunk(page)
+                            },
+                        )
                         BoxWithConstraints(Modifier.weight(1f)) {
                             val wide = analysisBesidePassage(maxWidth.value.toInt())
+                            SideEffect { readingNarrow = !wide }
                             val passage: @Composable (Modifier) -> Unit = { passageModifier ->
                                 Box(passageModifier) {
                                     val original = bookId?.let { id ->
@@ -356,6 +390,9 @@ class MainActivity : ComponentActivity() {
                                                     },
                                                 )
                                             },
+                                            pageIndex = chunkIndex,
+                                            spokenStart = spokenBounds(chunkIndex, stored, stored).first,
+                                            spokenEnd = spokenBounds(chunkIndex, stored, stored).second,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     } else key(bookId ?: "sample") {
@@ -421,6 +458,9 @@ class MainActivity : ComponentActivity() {
                                                     null
                                                 },
                                                 modifier = Modifier.fillMaxSize(),
+                                                pageIndex = page,
+                                                spokenStart = spokenBounds(page, stored, shown.body).first,
+                                                spokenEnd = spokenBounds(page, stored, shown.body).second,
                                             )
                                         }
                                     }
@@ -456,10 +496,6 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 Box(Modifier.fillMaxSize()) {
                                     passage(Modifier.fillMaxSize())
-                                    TextButton(
-                                        onClick = { showAnalysis = true },
-                                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                                    ) { Text("分析") }
                                 }
                                 if (showAnalysis) {
                                     Dialog(onDismissRequest = { showAnalysis = false }) {
@@ -472,6 +508,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                     if (showSettings) {
@@ -652,6 +689,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        speakSession.stop(false)
         sqlite?.close()
         super.onDestroy()
     }
@@ -663,6 +701,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun restoreLastBook() {
+        speakSession.stop(false)
         chapterJump.reset()
         val last = shelfStore.lastId()?.let { shelfStore.find(it) } ?: return
         val loaded = shelfStore.loadChunks(last.id)
@@ -680,6 +719,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openEntry(entry: ShelfEntry) {
+        speakSession.stop(false)
         chapterJump.reset()
         val loaded = shelfStore.loadChunks(entry.id)
         val error = BookOpen.errorIfEmpty(loaded)
@@ -703,6 +743,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openSample() {
+        speakSession.stop(false)
         chapterJump.reset()
         resetAnalysis()
         val sample = assets.open("sample.txt").bufferedReader().use { it.readText() }
@@ -719,8 +760,16 @@ class MainActivity : ComponentActivity() {
 
     private fun moveChunk(index: Int) {
         val next = index.coerceIn(0, chunks.lastIndex.coerceAtLeast(0))
+        val decision = SpeakTurn.onMove(speakSession.armedPage, chunkIndex, next)
+        speakSession.armedPage = decision.armedPage
+        if (decision.resetJump) {
+            chapterJump.reset()
+            chapterJumpTick += 1
+        }
+        if (decision.stop) speakSession.stop(false)
         val changed = next != chunkIndex
-        if (changed) {
+        val keepAnalysis = !changed || AnalysisTurn.keepsRun(chunkTitles, chunkIndex, next)
+        if (!keepAnalysis) {
             cancelAnalysis()
             analysisError = ""
             analysisText = ""
@@ -731,8 +780,13 @@ class MainActivity : ComponentActivity() {
             shelfStore.updatePosition(it, chunkIndex)
             shelfBooks = shelfStore.list()
         }
-        if (changed) showSaved(AnalysisView.VOCAB)
+        if (!keepAnalysis) showSaved(AnalysisView.VOCAB)
         noteArticleProgress()
+    }
+
+    private fun spokenBounds(page: Int, raw: String, body: String): Pair<Int, Int> {
+        if (speakSession.highlightPage != page) return -1 to -1
+        return ReadingDisplay.highlightIn(raw, body, speakSession.highlightStart, speakSession.highlightEnd)
     }
 
     private fun noteArticleProgress() {
@@ -782,10 +836,10 @@ class MainActivity : ComponentActivity() {
     private fun restoreUnsuccessful(startedBook: String?, startedPage: Int, startedKind: String) {
         val state = AnalysisRestore.screen(
             startedBook,
-            startedPage,
+            ChapterSpan.bounds(chunkTitles, startedPage).first,
             startedKind,
             bookId,
-            chunkIndex,
+            ChapterSpan.bounds(chunkTitles, chunkIndex).first,
             analysisKind,
             savedAnalysis(startedKind),
         ) ?: return
@@ -823,7 +877,8 @@ class MainActivity : ComponentActivity() {
 
     private fun savedAnalysis(kind: String): String {
         val id = bookId ?: return ""
-        return pageAnalysis.load(id, chunkIndex, kind)
+        val anchor = ChapterSpan.bounds(chunkTitles, chunkIndex).first
+        return pageAnalysis.load(id, anchor, kind)
     }
 
     private fun startAnalysis(kind: String, scope: CoroutineScope) {
@@ -836,7 +891,8 @@ class MainActivity : ComponentActivity() {
         val title = bookTitle
         val index = chunkIndex
         val startedBook = bookId
-        val passage = chunks.getOrElse(index) { "" }
+        val bounds = ChapterSpan.bounds(chunkTitles, index)
+        val passage = ChapterSpan.joined(chunks, bounds)
         val useMimo = analysisProvider == AnalysisProvider.MIMO
         val transport = if (useMimo) HttpMimoTransport() else HttpGlmTransport()
         analysisTransport = transport
@@ -885,12 +941,13 @@ class MainActivity : ComponentActivity() {
             } finally {
                 if (analysisTransport === transport) {
                     val text = analysisText
-                    val wrote = AnalysisSave.shouldPersist(completed, analysisError, text) &&
+                    val outcome = AnalysisFinish.apply(completed, analysisError, text) {
                         startedBook != null &&
-                        pageAnalysis.save(startedBook, index, kind, text.trim())
-                    if (wrote) {
+                            pageAnalysis.save(startedBook, bounds.first, kind, text.trim())
+                    }
+                    if (outcome.saved) {
                         analysisSaved = true
-                    } else {
+                    } else if (outcome.restore) {
                         restoreUnsuccessful(startedBook, index, kind)
                     }
                     analysisRunning = false
@@ -944,6 +1001,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openSaved(entry: ShelfEntry) {
+        speakSession.stop(false)
         chapterJump.reset()
         resetAnalysis()
         chunks = shelfStore.loadChunks(entry.id)
@@ -960,6 +1018,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun retitleBook(entry: ShelfEntry) {
+        speakSession.stop(false)
         val joined = shelfStore.loadChunks(entry.id).joinToString("\n\n")
         val pages = BookChapters.retitle(joined)
         if (pages == null) {
@@ -978,6 +1037,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun deleteBook(entry: ShelfEntry) {
+        speakSession.stop(false)
         chapterJump.reset()
         shelfStore.delete(entry.id)
         if (bookId == entry.id) {
